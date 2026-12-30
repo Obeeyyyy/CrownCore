@@ -4,11 +4,13 @@ import de.obey.crown.core.data.plugin.CrownConfig;
 import de.obey.crown.core.noobf.CrownCore;
 import de.obey.crown.core.util.FileUtil;
 import de.obey.crown.core.util.Scheduler;
+import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 @Getter @Setter
+@EqualsAndHashCode
 public class PluginStorageConfig {
 
     private StorageType storageType;

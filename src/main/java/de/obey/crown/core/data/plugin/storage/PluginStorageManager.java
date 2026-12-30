@@ -1,6 +1,6 @@
 package de.obey.crown.core.data.plugin.storage;
 
-import com.j256.ormlite.jdbc.JdbcPooledConnectionSource;
+import com.j256.ormlite.jdbc.DataSourceConnectionSource;
 import com.j256.ormlite.support.ConnectionSource;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
@@ -13,6 +13,7 @@ import de.obey.crown.core.data.plugin.storage.plugin.PluginDataSchema;
 import de.obey.crown.core.event.PlayerDataLoadEvent;
 import de.obey.crown.core.event.PlayerDataSaveEvent;
 import de.obey.crown.core.noobf.CrownCore;
+import de.obey.crown.core.util.CoreGuard;
 import de.obey.crown.core.util.Scheduler;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +33,7 @@ public class PluginStorageManager {
     private final ExecutorService executor;
 
     private final Map<String, HikariDataSource> connections = new ConcurrentHashMap<>();
+    private final Map<String, PluginStorageConfig> activeStorageConfigs = new ConcurrentHashMap<>();
     private final Map<String, CompletableFuture<Boolean>> pendingConnections = new ConcurrentHashMap<>();
     private final Map<String, PlayerDataSchema> playerDataSchemas = new ConcurrentHashMap<>();
     private final Map<String, List<PluginDataSchema>> pluginDataSchemas = new ConcurrentHashMap<>();
@@ -56,7 +58,7 @@ public class PluginStorageManager {
     public CompletableFuture<Boolean> createConnection(final CrownConfig pluginConfig) {
         final PluginStorageConfig storageConfig = pluginConfig.getPluginStorageConfig();
 
-        if(storageConfig == null)
+        if(storageConfig == null || CoreGuard.shouldDegrade(pluginConfig.getPlugin()))
             return CompletableFuture.completedFuture(false);
 
         final String rawPluginName = pluginConfig.getPlugin().getName().toLowerCase();
@@ -71,25 +73,40 @@ public class PluginStorageManager {
 
         final CompletableFuture<Boolean> future = CompletableFuture.supplyAsync(() -> {
 
-            if (connections.containsKey(rawPluginName)) {
-                String driverClassName = "";
-                try (final Connection connection = connections.get(rawPluginName).getConnection()) {
-                    driverClassName = connection.getMetaData().getDriverName();
-                    CrownCore.log.debug("plugin db connection already exists");
-                    CrownCore.log.debug(" - driver: " + driverClassName);
-                    CrownCore.log.debug(" - current storage method: " + storageConfig.getStorageType().name());
-                } catch (final SQLException e) {
-                    CrownCore.log.warn("error while creating connection: " + e.getMessage());
-                    e.printStackTrace();
-                    return false;
+            final HikariDataSource existingDataSource = connections.get(rawPluginName);
+            if (existingDataSource != null) {
+                if (existingDataSource.isClosed()) {
+                    connections.remove(rawPluginName, existingDataSource);
+                    activeStorageConfigs.remove(rawPluginName);
+                } else {
+                    final PluginStorageConfig activeConfig = activeStorageConfigs.get(rawPluginName);
+                    if (storageConfig.equals(activeConfig)) {
+                        CrownCore.log.debug("plugin db connection already exists with unchanged config, reusing pool");
+                        return true;
+                    }
+
+                    String driverClassName = "";
+                    try (final Connection connection = existingDataSource.getConnection()) {
+                        driverClassName = connection.getMetaData().getDriverName();
+                        CrownCore.log.debug("plugin db connection already exists");
+                        CrownCore.log.debug(" - driver: " + driverClassName);
+                        CrownCore.log.debug(" - current storage method: " + storageConfig.getStorageType().name());
+                    } catch (final SQLException e) {
+                        CrownCore.log.warn("error while checking existing connection: " + e.getMessage());
+                        e.printStackTrace();
+                        return false;
+                    }
+
+                    if (activeConfig == null && driverClassName.toUpperCase(Locale.ROOT).contains(storageConfig.getStorageType().name())) {
+                        activeStorageConfigs.put(rawPluginName, storageConfig);
+                        return true;
+                    }
+
+                    final HikariDataSource old = connections.remove(rawPluginName);
+                    activeStorageConfigs.remove(rawPluginName);
+                    if (old != null)
+                        old.close();
                 }
-
-                if (driverClassName.contains(storageConfig.getStorageType().name()))
-                    return true;
-
-                final HikariDataSource old = connections.remove(rawPluginName);
-                if (old != null)
-                    old.close();
             }
 
             CrownCore.log.debug(" - creating new connection");
@@ -142,6 +159,7 @@ public class PluginStorageManager {
 
             hikariConfig.setPoolName("obey-" + rawPluginName);
             connections.put(rawPluginName, new HikariDataSource(hikariConfig));
+            activeStorageConfigs.put(rawPluginName, storageConfig);
 
             CrownCore.log.debug("created connection pool - " + hikariConfig.getPoolName());
 
@@ -387,8 +405,11 @@ public class PluginStorageManager {
         final Set<String> existingColumns = new HashSet<>();
 
         final DatabaseMetaData metaData = conn.getMetaData();
+        final String tableName = metaData.storesUpperCaseIdentifiers()
+                ? pluginName.toUpperCase(Locale.ROOT)
+                : pluginName.toLowerCase(Locale.ROOT);
 
-        try (final ResultSet columns = metaData.getColumns(null, "PUBLIC", pluginName.toUpperCase(), null)) {
+        try (final ResultSet columns = metaData.getColumns(conn.getCatalog(), conn.getSchema(), tableName, null)) {
             while (columns.next()) {
                 final String column = columns.getString("COLUMN_NAME").toUpperCase();
 
@@ -437,15 +458,23 @@ public class PluginStorageManager {
     }
 
     public Connection getConnectionForPluginName(final String name) throws SQLException {
-        awaitPendingConnection(name);
+        if (CoreGuard.shouldDegradeByName(name))
+            throw new SQLException("Connection pool closed");
 
-        if(connections.isEmpty() || !connections.containsKey(name))
-            throw new SQLException("Missing connection for " + name);
+        final String key = name.toLowerCase(Locale.ROOT);
+        awaitPendingConnection(key);
 
-        return connections.get(name).getConnection();
+        final HikariDataSource dataSource = connections.get(key);
+        if (dataSource == null)
+            throw new SQLException("Missing connection for " + key);
+
+        return dataSource.getConnection();
     }
 
     public ConnectionSource getConnectionSourceForPlugin(final Plugin plugin) throws SQLException {
+        if (CoreGuard.shouldDegrade(plugin))
+            throw new SQLException("Connection pool closed");
+
         final String pluginName = plugin.getName().toLowerCase();
         awaitPendingConnection(pluginName);
 
@@ -454,9 +483,7 @@ public class PluginStorageManager {
 
         final HikariDataSource hikariDataSource = connections.get(pluginName);
 
-        return new JdbcPooledConnectionSource(
-                hikariDataSource.getJdbcUrl(), hikariDataSource.getUsername(), hikariDataSource.getPassword()
-        );
+        return new DataSourceConnectionSource(hikariDataSource, hikariDataSource.getJdbcUrl());
     }
 
     public void shutdown() {
@@ -466,12 +493,14 @@ public class PluginStorageManager {
             } catch (Exception ignored) {}
         }
         connections.clear();
+        activeStorageConfigs.clear();
         pendingConnections.clear();
     }
 
     public void shutdownPluginConnections(final Plugin plugin) {
         final String pluginName = plugin.getName().toLowerCase();
         pendingConnections.remove(pluginName);
+        activeStorageConfigs.remove(pluginName);
         if(connections.containsKey(pluginName)) {
             CrownCore.log.debug("shutting down connection for " + pluginName);
             connections.computeIfPresent(pluginName, (name, con) -> {
@@ -528,10 +557,12 @@ public class PluginStorageManager {
      */
     public PlayerData loadPlayerData(final PlayerData playerData) {
         for (String pluginName : DataKeyRegistry.getRegistry().keySet()) {
-            pluginName = pluginName.toLowerCase();
+            pluginName = pluginName.toLowerCase(Locale.ROOT);
             CrownCore.log.debug("loading player data for plugin: " + pluginName);
 
             final PlayerDataSchema schema = playerDataSchemas.get(pluginName);
+            if (schema == null)
+                continue;
             String query = "SELECT * FROM " + pluginName + " WHERE player_uuid = ?";
 
             CrownCore.log.debug(" - query: " + query);
@@ -575,9 +606,13 @@ public class PluginStorageManager {
      * @return playerdata instance
      */
     public PlayerData savePlayerData(final PlayerData playerData) {
-        for (final String pluginName : DataKeyRegistry.getRegistry().keySet()) {
+        for (final String rawPluginName : DataKeyRegistry.getRegistry().keySet()) {
+            final String pluginName = rawPluginName.toLowerCase(Locale.ROOT);
             final PlayerDataSchema schema = playerDataSchemas.get(pluginName);
-            final StringBuilder query = new StringBuilder("UPDATE ").append(pluginName.toLowerCase()).append(" SET ");
+            if (schema == null)
+                continue;
+
+            final StringBuilder query = new StringBuilder("UPDATE ").append(pluginName).append(" SET ");
 
             for (DataKey<?> key : schema.getDataKeys()) {
                 query.append(key.getName()).append(" = ?, ");

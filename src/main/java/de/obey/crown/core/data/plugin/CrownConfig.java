@@ -9,6 +9,7 @@ import de.obey.crown.core.event.config.ReLoadConfigEvent;
 import de.obey.crown.core.gui.GuiLoader;
 import de.obey.crown.core.noobf.CrownCore;
 import de.obey.crown.core.data.plugin.sound.Sounds;
+import de.obey.crown.core.util.CoreGuard;
 import de.obey.crown.core.util.FileUtil;
 import de.obey.crown.core.util.Scheduler;
 import lombok.Getter;
@@ -24,6 +25,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
@@ -88,10 +90,6 @@ public class CrownConfig implements CrowPlugin {
         loadMessages();
         loadSounds();
 
-        if(pluginStorageConfig != null)
-
-           crownCore.getPluginStorageManager().shutdownPluginConnections(plugin);
-
         crownCore.getPluginStorageManager().createConnection(this).thenApply(success -> {
             if(success) {
                 if(pluginStorageConfig != null) {
@@ -108,6 +106,15 @@ public class CrownConfig implements CrowPlugin {
     }
 
     public void loadConfig() {
+        if (CoreGuard.shouldDegrade(plugin) && getConfigFile() != null) {
+            try (final InputStream resetStream = plugin.getResource("config.yml")) {
+                if (resetStream != null) {
+                    Files.copy(resetStream, getConfigFile().toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
+            } catch (final IOException ignored) {
+            }
+        }
+
         boolean changed;
 
         final YamlConfiguration configuration = YamlConfiguration.loadConfiguration(getConfigFile());

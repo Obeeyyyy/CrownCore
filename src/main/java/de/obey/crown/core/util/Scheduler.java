@@ -65,7 +65,7 @@ public final class Scheduler {
     //region events
 
     public CrownTask callEvent(final Plugin plugin, final Event event) {
-        if (event == null)
+        if (event == null || CoreGuard.shouldDegrade(plugin))
             return COMPLETED_TASK;
 
         // if already on the primary thread or event is async, dispatch immediately
@@ -98,6 +98,9 @@ public final class Scheduler {
     //region globaltasks
 
     public CrownTask runGlobalTask(final Plugin plugin, final Runnable task) {
+        if (CoreGuard.shouldDegrade(plugin))
+            return COMPLETED_TASK;
+
         if (plugin == null || !plugin.isEnabled()) {
             if (isPrimaryThread())
                 task.run();
@@ -114,7 +117,7 @@ public final class Scheduler {
     }
 
     public CrownTask runGlobalTaskLater(final Plugin plugin, final Runnable task, final long delay) {
-        if (plugin == null || !plugin.isEnabled())
+        if (plugin == null || !plugin.isEnabled() || CoreGuard.shouldDegrade(plugin))
             return COMPLETED_TASK;
 
         if (isFolia) {
@@ -125,7 +128,7 @@ public final class Scheduler {
     }
 
     public CrownTask runGlobalTaskTimer(final Plugin plugin, final Runnable task, final long delay, final long period) {
-        if (plugin == null || !plugin.isEnabled())
+        if (plugin == null || !plugin.isEnabled() || CoreGuard.shouldDegrade(plugin))
             return COMPLETED_TASK;
 
         if (isFolia) {
@@ -141,6 +144,9 @@ public final class Scheduler {
     //region entity tasks
 
     public CrownTask runEntityTask(final Plugin plugin, final Entity entity, final Runnable task) {
+        if (CoreGuard.shouldDegrade(plugin))
+            return COMPLETED_TASK;
+
         if (plugin == null || !plugin.isEnabled()) {
             if (isPrimaryThread())
                 task.run();
@@ -162,7 +168,7 @@ public final class Scheduler {
     }
 
     public CrownTask runEntityTaskLater(final Plugin plugin, final Entity entity, final Runnable task, final long delay) {
-        if (plugin == null || !plugin.isEnabled())
+        if (plugin == null || !plugin.isEnabled() || CoreGuard.shouldDegrade(plugin))
             return COMPLETED_TASK;
 
         if (isFolia) {
@@ -173,7 +179,7 @@ public final class Scheduler {
     }
 
     public CrownTask runEntityTaskTimer(final Plugin plugin, final Entity entity, final Runnable task, final long delay, final long period) {
-        if (plugin == null || !plugin.isEnabled())
+        if (plugin == null || !plugin.isEnabled() || CoreGuard.shouldDegrade(plugin))
             return COMPLETED_TASK;
 
         if (isFolia) {
@@ -188,6 +194,9 @@ public final class Scheduler {
     //region location tasks
 
     public CrownTask runLocationTask(final Plugin plugin, final Location location, final Runnable task) {
+        if (CoreGuard.shouldDegrade(plugin))
+            return COMPLETED_TASK;
+
         if (plugin == null || !plugin.isEnabled()) {
             if (isPrimaryThread())
                 task.run();
@@ -203,7 +212,7 @@ public final class Scheduler {
     }
 
     public CrownTask runLocationTaskLater(final Plugin plugin, final Location location, final Runnable task, final long delay) {
-        if (plugin == null || !plugin.isEnabled())
+        if (plugin == null || !plugin.isEnabled() || CoreGuard.shouldDegrade(plugin))
             return COMPLETED_TASK;
 
         if (isFolia) {
@@ -222,7 +231,7 @@ public final class Scheduler {
     }
 
     public CrownTask runLocationTaskTimer(final Plugin plugin, final Location location, final Runnable task, final long delay, final long period) {
-        if (plugin == null || !plugin.isEnabled())
+        if (plugin == null || !plugin.isEnabled() || CoreGuard.shouldDegrade(plugin))
             return COMPLETED_TASK;
 
         if (isFolia) {
@@ -246,6 +255,9 @@ public final class Scheduler {
     //region async tasks
 
     public CrownTask runAsyncTask(final Plugin plugin, final Runnable task) {
+        if (CoreGuard.shouldDegrade(plugin))
+            return COMPLETED_TASK;
+
         if (plugin == null || !plugin.isEnabled()) {
             CrownCore.getInstance().getExecutor().execute(task);
             return COMPLETED_TASK;
@@ -259,7 +271,7 @@ public final class Scheduler {
     }
 
     public CrownTask runAsyncTaskLater(final Plugin plugin, final Runnable task, final long delay) {
-        if (plugin == null || !plugin.isEnabled())
+        if (plugin == null || !plugin.isEnabled() || CoreGuard.shouldDegrade(plugin))
             return COMPLETED_TASK;
 
         if (isFolia) {
@@ -271,7 +283,7 @@ public final class Scheduler {
     }
 
     public CrownTask runAsyncTaskTimer(final Plugin plugin, final Runnable task, final long delay, final long period) {
-        if (plugin == null || !plugin.isEnabled())
+        if (plugin == null || !plugin.isEnabled() || CoreGuard.shouldDegrade(plugin))
             return COMPLETED_TASK;
 
         if (isFolia) {

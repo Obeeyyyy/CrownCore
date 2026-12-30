@@ -138,15 +138,6 @@ public final class CrownCore extends JavaPlugin {
             }
         }
 
-        if (pluginStorageManager != null) {
-            try {
-                pluginStorageManager.shutdown();
-            } catch (final Throwable t) {
-                log.warn("Error during pluginStorageManager shutdown: " + t.getMessage());
-                t.printStackTrace();
-            }
-        }
-
         if (executor != null) {
             executor.shutdown();
             try {
@@ -155,6 +146,16 @@ public final class CrownCore extends JavaPlugin {
                 }
             } catch (final InterruptedException e) {
                 executor.shutdownNow();
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        if (pluginStorageManager != null) {
+            try {
+                pluginStorageManager.shutdown();
+            } catch (final Throwable t) {
+                log.warn("Error during pluginStorageManager shutdown: " + t.getMessage());
+                t.printStackTrace();
             }
         }
     }

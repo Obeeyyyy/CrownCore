@@ -6,6 +6,7 @@ package de.obey.crown.core.data.plugin;
 import com.google.common.collect.Maps;
 import de.obey.crown.core.noobf.CrownCore;
 import de.obey.crown.core.data.plugin.sound.Sounds;
+import de.obey.crown.core.util.CoreGuard;
 import de.obey.crown.core.util.FileUtil;
 import de.obey.crown.core.util.FloodgateUtil;
 import de.obey.crown.core.util.TextUtil;
@@ -31,6 +32,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.regex.Matcher;
@@ -56,6 +58,14 @@ public final class Messanger {
 
     public void load() {
         final File file = FileUtil.getGeneratedFile(plugin, "messages.yml", true);
+        if (CoreGuard.shouldDegrade(plugin) && file != null) {
+            try (final InputStream resetStream = plugin.getResource("messages.yml")) {
+                if (resetStream != null) {
+                    Files.copy(resetStream, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
+            } catch (final IOException ignored) {
+            }
+        }
         final YamlConfiguration configuration = YamlConfiguration.loadConfiguration(file);
 
         loadCoreMessages();
